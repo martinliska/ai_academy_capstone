@@ -1,0 +1,29 @@
+# Infrastructure for the PoC. The Spring Boot app and Ollama run on the host (see README.md).
+services:
+  # PostgreSQL 16 with pgvector: catalogue data, text vectors and image vectors.
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: fabrics
+      POSTGRES_USER: fabrics
+      POSTGRES_PASSWORD: fabrics
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fabrics -d fabrics"]
+      interval: 5s
+      retries: 10
+
+  # Image embedding service (FastAPI + open_clip, Marqo-FashionSigLIP, 768 dims): swatch and photo vectors.
+  # The first build downloads torch (CPU) and the model weights, about 1 GB.
+  image-embeddings:
+    build: ./embedding-service
+    environment:
+      MODEL_NAME: ${IMAGE_MODEL_NAME:-hf-hub:Marqo/marqo-fashionSigLIP}
+    ports:
+      - "8100:8100"
+
+volumes:
+  pgdata:

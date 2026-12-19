@@ -1,0 +1,107 @@
+spring:
+  application:
+    name: fabric-assistant
+  servlet:
+    multipart:
+      max-file-size: 10MB     # photo uploads for /api/v1/fabrics/search/by-image
+      max-request-size: 11MB
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/fabrics}
+    username: ${DB_USER:fabrics}
+    password: ${DB_PASSWORD:fabrics}
+  flyway:
+    placeholders:
+      text_embedding_dim: ${fabric.embedding.text-dimensions}
+      image_embedding_dim: ${fabric.embedding.image-dimensions}
+  ai:
+    chat:
+      client:
+        enabled: false   # ChatClient is built from the optional ChatModel in code
+    # Ollama is the only provider. "none" switches a model off: the app still works (rule-based parsing,
+    # lexical + attribute search, deterministic relaxation and summary), which is what the tests use.
+    model:
+      chat: ${AI_CHAT_PROVIDER:ollama}            # ollama | none
+      embedding: ${AI_EMBEDDING_PROVIDER:ollama}  # ollama | none
+      image: none
+      audio:
+        speech: none
+        transcription: none
+      moderation: none
+    # Retries are done by AiCallGuard (bounded, exponential backoff, circuit breaker).
+    retry:
+      max-attempts: 1
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat:
+        model: ${OLLAMA_CHAT_MODEL:gemma4}   # needs vision (swatch analysis) and tool calling (search agent)
+        temperature: 0.0
+        think: ${OLLAMA_THINK:false}         # reasoning adds latency and nothing for structured extraction
+      embedding:
+        model: ${OLLAMA_EMBEDDING_MODEL:nomic-embed-text}   # 768 dims
+
+fabric:
+  embedding:
+    # Must match the text embedding model (nomic-embed-text = 768). Fixed when the schema is first created.
+    text-dimensions: ${TEXT_EMBEDDING_DIM:768}
+    image-dimensions: ${IMAGE_EMBEDDING_DIM:768}
+    version: ${EMBEDDING_VERSION:${AI_EMBEDDING_PROVIDER:ollama}-${OLLAMA_EMBEDDING_MODEL:nomic-embed-text}-v1}
+    # Task prefixes nomic-embed-text expects on documents and queries.
+    document-prefix: "${TEXT_EMBEDDING_DOCUMENT_PREFIX:search_document: }"
+    query-prefix: "${TEXT_EMBEDDING_QUERY_PREFIX:search_query: }"
+    image-service-url: ${IMAGE_EMBEDDING_URL:http://localhost:8100}   # embedding-service/; empty = disabled
+  storage:
+    root: ${FABRIC_STORAGE_ROOT:./data/swatches}
+    public-prefix: /assets/swatches
+  ai:
+    timeout: ${AI_TIMEOUT:60s}   # local models on a laptop: the agent's tool-calling turns are the slowest
+    max-attempts: 3
+    initial-backoff: 500ms
+    circuit-breaker:
+      failure-rate-threshold: 50
+      sliding-window-size: 20
+      open-state-duration: 30s
+  enrichment:
+    vlm-enabled: ${VLM_ENABLED:true}   # LLM parsing of each swatch during ingestion
+  search:
+    min-results-before-relaxation: 5
+    candidate-pool: 200
+    rrf-k: 60
+    llm-summary: ${LLM_SUMMARY:true}   # grounded LLM summary; falls back to the template
+  agent:
+    # Reflection loop: when the first search returns too few exact matches, the LLM inspects the verification
+    # report and calls tools to relax constraints. Off (or the LLM failing) = deterministic relaxation tiers.
+    enabled: ${AGENT_ENABLED:true}
+    max-steps: ${AGENT_MAX_STEPS:5}
+  ingestion:
+    # Skip deactivating missing swatches if an export lists fewer than this share of the active ones.
+    deactivation-guard-ratio: 0.5
+    # The sample catalogues carry no images, so schematic placeholder swatches are rendered from their metadata.
+    render-placeholder-images: true
+    # Ingest every configured source at startup when the fabrics table is empty (demo convenience).
+    bootstrap-on-startup: ${INGEST_ON_STARTUP:true}
+    sources:
+      # Fictional demo mills. Add a catalogue by adding an entry that points at its JSON export.
+      - mill-code: AURORA
+        mill-name: Lanificio Aurora
+        mill-country: IT
+        catalogue-code: SS27-COTTON-LINEN
+        catalogue-name: Spring/Summer Cotton & Linen
+        season: SS27
+        location: classpath:sample/aurora-ss27.json
+      - mill-code: HARROW_FINCH
+        mill-name: Harrow & Finch Weavers
+        mill-country: GB
+        catalogue-code: AW27-WOOLLENS
+        catalogue-name: Autumn/Winter Worsteds & Woollens
+        season: AW27
+        location: classpath:sample/harrow-finch-aw27.json
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+logging:
+  level:
+    com.fabricassistant: INFO
